@@ -161,8 +161,16 @@ select {
 }
 
 .bubble p,
-.bubble ul {
+.bubble ul,
+.bubble ol,
+.bubble h3 {
   margin-block: 0.4rem;
+}
+
+.bubble hr {
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  margin-block: 0.75rem;
 }
 
 .tool-status {

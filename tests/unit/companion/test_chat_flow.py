@@ -300,3 +300,63 @@ async def test_area_named_in_the_message_reaches_the_profile(chat) -> None:
     sid = service.create_session("ar")
     await _collect(service, sid, "عايز شقة في مدينتي")
     assert "Madinaty" in service.state(sid).profile.areas
+
+
+BUYER = "I have 5M EGP, want to rent it out in New Cairo for 5 years"
+
+
+class DownEngine:
+    async def run_turn(self, *args: Any, **kwargs: Any):  # type: ignore[no-untyped-def]
+        raise RuntimeError("all LLM providers failed or are cooling down")
+        yield ChatEvent.delta("never")
+
+
+class ForgetfulEngine:
+    async def run_turn(self, *args: Any, **kwargs: Any):  # type: ignore[no-untyped-def]
+        yield ChatEvent.delta("Here is your report.")
+
+
+def _reports(events: list[ChatEvent]) -> list[ChatEvent]:
+    return [e for e in events if e.kind == "artifact" and e.data["kind"] == "report"]
+
+
+@pytest.mark.parametrize("engine", [DownEngine(), ForgetfulEngine()])
+@pytest.mark.parametrize("message", ["Build my report", "عايز التقرير"])
+async def test_report_link_does_not_depend_on_the_model(chat, engine, message) -> None:
+    service, _ = chat
+    sid = service.create_session("en")
+    await _collect(service, sid, BUYER)
+    service._engine = engine
+    events = await _collect(service, sid, message)
+    assert len(_reports(events)) == 1
+    assert not [e for e in events if e.kind == "error"] and events[-1].kind == "done"
+    assert service.state(sid).messages[-1]["artifacts"][0]["kind"] == "report"
+
+
+async def test_report_request_without_results_still_reports_the_failure() -> None:
+    service = ChatService(DownEngine(), StubBackend())  # type: ignore[arg-type]
+    sid = service.create_session("en")
+    assert [e.kind for e in await _collect(service, sid, "Build my report")] == ["error"]
+
+
+async def test_turn_served_by_another_instance_is_not_lost() -> None:
+    store = MemoryStore()
+    a = ChatService(AdkEngine(FakeLlm(), stream=False), StubBackend(), store=store)
+    b = ChatService(AdkEngine(FakeLlm(), stream=False), StubBackend(), store=store)
+    sid = await a.open_session("en")
+    await _collect(b, sid, BUYER)
+    assert len(_reports(await _collect(a, sid, "Build my report"))) == 1
+    assert "shortlist" in a.report_payload(sid)
+
+
+async def test_memory_is_kept_when_saving_fails() -> None:
+    class ReadOnlyStore(MemoryStore):
+        async def save(self, session_id: str, data: dict[str, Any]) -> None:
+            if data["messages"]:
+                raise RuntimeError("db down")
+            await super().save(session_id, data)
+
+    service = ChatService(AdkEngine(FakeLlm(), stream=False), StubBackend(), store=ReadOnlyStore())
+    sid = await service.open_session("en")
+    await _collect(service, sid, BUYER)
+    assert (await service.load(sid)).artifacts

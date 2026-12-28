@@ -40,6 +40,7 @@ class SessionState:
     results: list[dict[str, Any]] = field(default_factory=list)
     # Earlier conversation, set when the session was restored after a restart.
     recap: str | None = None
+    unsaved: bool = False  # the last save failed, so memory is newer than the store
 
 
 def _error(message: str) -> dict[str, Any]:

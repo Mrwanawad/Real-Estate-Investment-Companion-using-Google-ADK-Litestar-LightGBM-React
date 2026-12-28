@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -38,6 +39,13 @@ _FAILURE = {
     "en": "Sorry, I could not finish that. Please try again in a moment.",
     "ar": "عذرًا، لم أتمكن من إكمال ذلك. حاول مرة أخرى بعد قليل.",
 }
+
+_REPORT_READY = {
+    "en": "Your report is ready. Open it from the link below.",
+    "ar": "تقريرك جاهز. افتحه من الرابط أدناه.",
+}
+_REPORT_REQUEST = re.compile(r"\breport\b|\bpdf\b|تقرير", re.IGNORECASE)
+_REPORTABLE = {"shortlist", "financing", "projection"}
 
 
 class ChatService:
@@ -80,10 +88,20 @@ class ChatService:
             raise SessionNotFoundError(session_id) from None
 
     async def load(self, session_id: str) -> SessionState:
-        """The session from memory, or restored from the store after a restart."""
-        if session_id in self._sessions:
-            return self._sessions[session_id]
-        data = await self._store.load(session_id) if self._store else None
+        """The session from memory, or from the store after a restart or when another
+        instance has served a newer turn."""
+        cached = self._sessions.get(session_id)
+        if cached and (self._store is None or cached.unsaved):
+            return cached
+        try:
+            data = await self._store.load(session_id) if self._store else None
+        except Exception:
+            if cached is None:
+                raise
+            log.exception("loading chat session failed", extra={"session_id": session_id})
+            return cached
+        if cached and (data is None or (data.get("messages") or []) == cached.messages):
+            return cached
         if data is None:
             raise SessionNotFoundError(session_id)
         state = SessionState(
@@ -115,7 +133,9 @@ class ChatService:
                     "results": state.results,
                 },
             )
+            state.unsaved = False
         except Exception:  # the buyer already has the answer; keep serving from memory
+            state.unsaved = True
             log.exception("saving chat session failed", extra={"session_id": state.session_id})
 
     async def delete_session(self, session_id: str) -> None:
@@ -150,6 +170,9 @@ class ChatService:
         toolbox = ToolBox(state, self._backend, pdf_available=self._pdf_available)
         answer: list[str] = []
         shown: list[dict[str, Any]] = []
+        wants_report = bool(_REPORT_REQUEST.search(message))
+        had_results = bool(_REPORTABLE & state.artifacts.keys())
+        failed = False
         try:
             async with asyncio.timeout(TURN_TIMEOUT_S):
                 async for event in self._engine.run_turn(
@@ -168,12 +191,25 @@ class ChatService:
                             yield ChatEvent.artifact(kind, data)
         except Exception:
             log.exception("chat turn failed", extra={"session_id": session_id})
-            yield ChatEvent("error", {"message": _FAILURE[lang]})
-            return
+            # A report is built from saved results, so it does not need the model.
+            if not (wants_report and had_results):
+                yield ChatEvent("error", {"message": _FAILURE[lang]})
+                return
+            failed = True
+        if (
+            wants_report
+            and _REPORTABLE & state.artifacts.keys()
+            and "report" not in {a["kind"] for a in shown} | {kind for kind, _ in toolbox.pending}
+        ):
+            await toolbox.build_report()
         while toolbox.pending:
             kind, data = toolbox.pending.pop(0)
             shown.append({"kind": kind, "data": data})
             yield ChatEvent.artifact(kind, data)
+        if failed:
+            text = ("\n\n" if answer else "") + _REPORT_READY[lang]
+            answer.append(text)
+            yield ChatEvent.delta(text)
         # Numbers the buyer gave and results from earlier turns are traced too.
         sources = [*state.results, *toolbox.results, {"message": message}]
         missing = ungrounded_numbers("".join(answer), sources)

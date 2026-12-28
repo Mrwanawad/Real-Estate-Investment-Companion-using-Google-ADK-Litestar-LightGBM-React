@@ -1,8 +1,22 @@
 # Real Estate Investment Companion
 
-A bilingual (English / Egyptian Arabic) AI real estate consultant for buyers and small investors in Egypt. It works for the buyer, not for any developer or brokerage. It turns a conversation into a decision pack: a shortlist from 16,000 real public listings, a cash vs. installments vs. mortgage comparison, resale and rental projections as P10 / P50 / P90 ranges, a risk summary, cited answers from policy documents, a shareable report, and a handoff to a broker.
+**Tell it your budget and your goal. It finds real units in Egypt, compares how to pay for them, and shows what you might earn, in English or Egyptian Arabic.**
 
-<p align="center"><img src="docs/demo.gif" width="100%" alt="Demo: a buyer asks for a rental investment in New Cairo with 5M EGP, the companion compares cash, installment and mortgage options with the cheapest route highlighted, answers a refund policy question with cited sources, and hands the buyer off to a broker."/></p>
+Buying property means juggling listings, payment plans, mortgages and guesses about resale. This companion puts them in one conversation and works for the buyer, not for any developer or brokerage.
+
+**Who it is for:** home buyers and small investors in Egypt, and brokerages that want better-informed leads.
+
+**What you get from one chat:**
+
+- A shortlist from 16,000 real public listings, each linked to its source.
+- Cash, installments and mortgage compared side by side, with the cheapest marked.
+- Resale and rental projections as a low, middle and high case, plus the main risks.
+- Policy answers with their sources.
+- A shareable report, and a handoff to a broker if you ask for one.
+
+<p align="center"><img src="docs/demo.gif" width="100%" alt="Demo on the live site: a buyer with 5M EGP asks for a rental investment in New Cairo, gets three matching units, sees the cheapest way to pay highlighted, reviews the range of returns, and asks about the cancellation and refund policy, answered with sources."/></p>
+
+*Recorded on the live site with the real model. Waiting time is sped up.*
 
 **Live demo:** UI https://reic-companion.mrwaanawad.workers.dev · API https://reic-companion-api.vercel.app/health · API docs https://reic-companion-api.vercel.app/schema/swagger
 
@@ -105,7 +119,7 @@ How to read the agent rows:
 - **Live `flash-lite`:** the first run stopped after the shortlist and was flagged for untraced figures. Three fixes moved it to the numbers above: tool results now carry a `next` hint (search → financing → returns), the grounding check accepts figures from earlier turns and from the buyer, and "60 months" is no longer read as 60M. Two more deterministic aids closed the rest: an area named in the message always reaches the profile (the model sometimes dropped "مدينتي" and searched every area), and a saved phone or email carries a hint to call `create_lead`. A small model still varies run to run, hence the range.
 - **`gemini-3.5-flash`:** it completed the full English buyer journey (profile → search → financing → returns, all artifacts) in about 21 s in the live smoke test. Its full 10-scenario eval did not fit the free tier (5 requests/minute, 20/day). With a key that allows it, run `scripts/eval_agent.py --provider gemini --pause 15`.
 
-Tests: 203 backend tests (unit, API, seeded property tests, integration on embedded Postgres) and 12 frontend tests. `scripts/smoke_e2e.py` runs the full journey against a running stack: English buyer journey, knowledge answer with citations, HTML report, broker handoff with queue auth, and an Arabic session.
+Tests: 216 backend tests (unit, API, seeded property tests, integration on embedded Postgres) and 12 frontend tests. `scripts/smoke_e2e.py` runs the full journey against a running stack: English buyer journey, knowledge answer with citations, HTML report, broker handoff with queue auth, and an Arabic session.
 
 ## Engineering notes
 
@@ -184,11 +198,11 @@ The live demo runs on a free-tier Gemini key. After about 20 `gemini-3.5-flash` 
 
 ## Stack
 
-Python 3.12 · uv · Litestar · Pydantic · SQLAlchemy 2 + Alembic · PostgreSQL (pgvector-ready) · Google ADK · Gemini / Claude (LiteLLM) · LightGBM · statsmodels · scikit-learn · NumPy · Jinja2 + WeasyPrint · OpenTelemetry · React 19 + TypeScript + Vite · i18next (EN/AR, RTL) · Plotly.js · pytest · ruff · import-linter · GitHub Actions · Fly.io · Neon · Cloudflare
+Python 3.12 · uv · Litestar · Pydantic · SQLAlchemy 2 + Alembic · PostgreSQL (pgvector-ready) · Google ADK · Gemini / Claude (LiteLLM) · LightGBM · statsmodels · scikit-learn · NumPy · Jinja2 + WeasyPrint · OpenTelemetry · React 19 + TypeScript + Vite · i18next (EN/AR, RTL) · Plotly.js · pytest · ruff · import-linter · GitHub Actions · Vercel · Neon · Cloudflare
 
 ## Limitations
 
-- Synthetic data only. Projections are illustrative and not advice.
+- Unit prices are real asking prices, but a fixed snapshot from August 2025. Area price history, rents, policy documents and brokers are simulated, so projections are illustrative and not advice.
 - Backtests use 3 origins per area on a short synthetic series, so the metrics are optimistic about real markets.
 - The RAG eval uses the hashing embedder on a small corpus, and the gold set is easy.
 - Live agent numbers so far are from `gemini-3.1-flash-lite`. A full `gemini-3.5-flash` eval needs a paid-tier key.

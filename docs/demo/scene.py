@@ -1,9 +1,10 @@
-"""Demo scene for docs/demo.gif. Needs the stack running (fake provider, no key needed):
-  python scripts/dev_stack.py --provider fake --port 8710
-  cd frontend && VITE_API_URL=http://localhost:8710 npx vite --port 8711
-  (API CORS_ORIGINS must allow it)
-Record:  python docs/demo/scene.py
-Compose: python ~/.claude/skills/demo-gif/scripts/compose.py docs/demo/build --out docs/demo.gif
+"""Demo scene for docs/demo.gif, recorded on the live deployment.
+
+Record:  python docs/demo/scene.py          (DEMO_URL points it at a local stack instead)
+Compose: python ~/.claude/skills/demo-gif/scripts/compose.py docs/demo/build \\
+         --out docs/demo.gif --width 920 --fps 13 --colors 128
+
+The broker handoff is left out on purpose: it would create a lead in the production database.
 """
 
 import asyncio
@@ -15,50 +16,56 @@ from pathlib import Path
 
 from director import Director, run
 
-URL = os.environ.get("DEMO_URL", "http://localhost:8711")
+URL = os.environ.get("DEMO_URL", "https://reic-companion.mrwaanawad.workers.dev")
 IDLE = "() => !document.querySelector('form.composer button.secondary').disabled"
 
 
 async def turn_done(p):
-    await asyncio.sleep(0.8)
-    await p.wait_for_function(IDLE, timeout=120_000)
+    await asyncio.sleep(1.5)
+    await p.wait_for_function(IDLE, timeout=200_000)
 
 
 async def scene(d: Director):
     p = d.page
+    await p.goto(URL, wait_until="domcontentloaded")
     chat = p.get_by_label("Ask about units, financing or returns")
-    await d.goto(URL, settle=1.5)
-    await chat.wait_for()
+    await chat.wait_for(timeout=60_000)
+    await d.hold(2.0)
+    d._log("nav", url=URL)
 
     await d.caption("Describe your goal", step=1)
-    await d.click(p.locator("button.chip").first)
-
+    await d.type(chat, "I have 5M EGP and want to rent it out in New Cairo for 5 years", cps=22)
+    await d.press("Enter")
     await d.fast(turn_done(p), label="Running the tools")
-    await d.caption("Compare cash, installments, mortgage", step=2)
-    table = p.locator("table").first
-    await d.focus(table, zoom=1.35)
+
+    await d.caption("Get matching units", step=2)
+    await d.move(p.get_by_text("View listing").first)
+    await d.hold(1.4)
+
+    await d.caption("Compare cash, installments, mortgage", step=3)
+    await d.focus(p.locator("table").first, zoom=1.3)
     await d.spotlight(p.locator("tr.highlight").first)
-    await d.hold(1.6)
+    await d.hold(1.8)
     await d.clear_spotlight()
     await d.unfocus()
 
-    await d.caption("Ask about company policy", step=3)
-    await d.type(chat, "What is the refund policy?")
+    await d.caption("See the range of returns", step=4)
+    await d.move(p.get_by_text("Median value at horizon"))
+    await d.hold(2.0)
+
+    await d.caption("Ask about policy, with sources", step=5)
+    await d.type(chat, "What is the cancellation and refund policy?", cps=22)
     await d.press("Enter")
     await d.fast(turn_done(p), label="Searching documents")
-    await d.hold(1.8)
-
-    await d.caption("Hand off to a broker", step=4)
-    await d.click(p.locator("form.composer button.secondary"))
-    await d.fast(turn_done(p), label="Creating lead")
-    await d.scroll(600, dur=0.6)
-    await d.hold(2.2)
+    await d.move(p.get_by_text("Sources", exact=True).last)
+    await d.hold(2.4)
 
 
 run(
     scene,
     out=str(Path(__file__).with_name("build")),
     title="Real Estate Investment Companion",
-    subtitle="From a budget and a goal to a decision pack, in English or Arabic",
-    url_label="localhost",
+    subtitle="From a budget and a goal to a decision, in English or Arabic",
+    url_label="reic-companion.mrwaanawad.workers.dev",
+    viewport=(1180, 760),
 )

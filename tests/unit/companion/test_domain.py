@@ -85,3 +85,13 @@ async def test_spent_daily_quota_skips_the_model_until_cooldown() -> None:
         responses = [r async for r in llm.generate_content_async(LlmRequest())]
         assert responses
     assert spent.calls == 1  # tripped on the first quota error, skipped afterwards
+
+
+def test_per_minute_limit_benches_the_model_for_a_minute_not_an_hour() -> None:
+    from reic.modules.companion.adapters.outbound.llm import _quota_cooldown
+
+    minute = "429 RESOURCE_EXHAUSTED GenerateRequestsPerMinutePerProjectPerModel-FreeTier"
+    day = "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+    assert _quota_cooldown(RuntimeError(minute)) == 60
+    assert _quota_cooldown(RuntimeError(day)) == 3600
+    assert _quota_cooldown(RuntimeError("503 UNAVAILABLE")) is None

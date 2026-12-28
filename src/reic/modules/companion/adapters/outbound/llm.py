@@ -22,12 +22,15 @@ log = logging.getLogger(__name__)
 
 
 QUOTA_COOLDOWN_S = 3600.0  # a spent daily quota won't come back in a minute
-_QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "PerDay", "quota")
+RATE_COOLDOWN_S = 60.0  # a per-minute limit does
 
 
-def _quota_exhausted(exc: BaseException) -> bool:
+def _quota_cooldown(exc: BaseException) -> float | None:
+    """How long to skip a model after a 429; None when the error is something else."""
     text = str(exc)
-    return "429" in text and any(marker in text for marker in _QUOTA_MARKERS)
+    if "429" not in text or not ("RESOURCE_EXHAUSTED" in text or "quota" in text):
+        return None
+    return QUOTA_COOLDOWN_S if "PerDay" in text else RATE_COOLDOWN_S
 
 
 class _Breaker:
@@ -92,8 +95,8 @@ class FallbackLlm(BaseLlm):
             except Exception as exc:
                 if started:
                     raise
-                if _quota_exhausted(exc):
-                    breaker.trip(QUOTA_COOLDOWN_S)
+                if cooldown := _quota_cooldown(exc):
+                    breaker.trip(cooldown)
                 else:
                     breaker.failure()
                 last_error = exc
